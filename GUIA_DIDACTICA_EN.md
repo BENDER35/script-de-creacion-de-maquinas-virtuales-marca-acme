@@ -64,3 +64,9 @@ sudo ./create_vm.sh --name escritorio_lmde --os lmde --desktop lmde-cinnamon --r
 - **dry-run**: simulation that changes nothing.
 
 For more context: Esta herramienta permite crear imágenes de máquinas virtuales (Debian/Ubuntu/Kali/Parrot/MX Linux/Linux Mint/LMDE) personalizadas de forma totalmente automatizada. Es un recurso pedagógico y profesional diseñado para democratizar el acceso a la tecnología, ideal para quienes buscan una alternativa potente y gratuita a los sistemas propietarios..
+
+## Appendix: Windows
+
+1. Install WSL2 with `wsl --install` and work from the Ubuntu distribution.
+2. To sync mirrors from PowerShell, set `GITLAB_TOKEN` or `GH_TOKEN` and run the corresponding `.ps1` in `scripts/`.
+3. Verify with `git status` and `git ls-remote` on both platforms.
