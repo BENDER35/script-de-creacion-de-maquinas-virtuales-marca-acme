@@ -1,4 +1,9 @@
-# VM-Acme: Generador de Laboratorios Virtuales para FP y Universidad
+# Mirror Status
+- GitHub: https://github.com/BENDER35/script-de-creacion-de-maquinas-virtuales-marca-acme
+- GitLab: https://gitlab.com/BENDER_5000/script-de-creacion-de-maquinas-virtuales-marca-acme
+
+This project is mirrored between GitHub and GitLab for backup and accessibility.
+
 
 ![Version](https://img.shields.io/badge/version-1.9.0-blue.svg)
 ![Field](https://img.shields.io/badge/fines-Educativos/Sistemas/Creativos-green.svg)
