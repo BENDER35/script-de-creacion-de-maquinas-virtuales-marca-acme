@@ -154,3 +154,20 @@ $env:GH_TOKEN = "tu-token-de-github"
 ```
 
 Los repositorios de destino ya vienen configurados en `mirror.json`; también puedes indicarlos con `--repo=owner/name.git`.
+
+<!-- PLATAFORMAS:INICIO -->
+## Plataformas: Windows · Android (APK) · Termux y espejo GitHub <-> GitLab
+
+| Plataforma | Versión en este repo | Uso |
+|---|---|---|
+| Linux | Programa principal del repo (`create_vm.sh`) | Ejecuta el programa como indica el README principal |
+| Windows | `windows/script-de-creacion-de-maquinas-virtuales-marca-acme.cmd` / `windows/script-de-creacion-de-maquinas-virtuales-marca-acme.ps1` | `powershell -ExecutionPolicy Bypass -File windows\script-de-creacion-de-maquinas-virtuales-marca-acme.ps1 --list` · `windows\script-de-creacion-de-maquinas-virtuales-marca-acme.cmd` |
+| Android (APK) | `android/script-de-creacion-de-maquinas-virtuales-marca-acme.apk` (WebView + puente a Termux) | Instala el APK y pulsa «Ejecutar en Termux» (requiere Termux de F-Droid) |
+| Termux | `termux/script-de-creacion-de-maquinas-virtuales-marca-acme.sh` | `bash termux/script-de-creacion-de-maquinas-virtuales-marca-acme.sh --install` · `bash termux/script-de-creacion-de-maquinas-virtuales-marca-acme.sh --list` · `bash termux/script-de-creacion-de-maquinas-virtuales-marca-acme.sh --run 1` |
+
+- **Espejo bidireccional automático:** GitHub: https://github.com/BENDER35/script-de-creacion-de-maquinas-virtuales-marca-acme · GitLab: https://gitlab.com/BENDER_5000/script-de-creacion-de-maquinas-virtuales-marca-acme
+- GitLab → GitHub: *push mirror* nativo de GitLab (Settings → Repository → Mirroring) + respaldo `mirror-pull-gitlab.yml`.
+- GitHub → GitLab: workflow `mirror-to-gitlab.yml` + `scripts/mirror.sh --to gitlab` (sin `--force`; si diverge, avisa).
+- Verificar sin escribir: `bash scripts/mirror.sh --to gitlab --verify` y `bash scripts/mirror.sh --to github --verify`.
+- Detalle completo y comandos de compilación: [`PLATAFORMAS.md`](PLATAFORMAS.md).
+<!-- PLATAFORMAS:FIN -->
