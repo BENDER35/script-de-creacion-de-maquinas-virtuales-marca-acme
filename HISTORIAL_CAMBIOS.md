@@ -2,6 +2,31 @@
 
 Este documento detalla la evolución del script `create_vm.sh` y las tareas realizadas en el proyecto.
 
+## [2.0.0] - 2026-12-29
+### Añadido
+- **Modo no interactivo y automatizable**: `--non-interactive`, `--dry-run`, `--yes`, `--force`, `--codename`, `--pass-file`, `--no-sudo-nopasswd`, `--locale`, `--keymap`, `--timezone`, `--apt`, `--snap`.
+- **Catálogo de releases Ubuntu/Debian**: selección de versiones soportadas y antiguas. Las antiguas se muestran como **[SIN SOPORTE]** pero se pueden crear bajo demanda.
+- **Soporte de Ubuntu EOL (ejemplos)**: `trusty/xenial/bionic/...` usando `old-releases.ubuntu.com` automáticamente cuando aplica.
+- **Soporte de Debian antiguo (EOL)**: `buster/stretch/jessie` usando `archive.debian.org` automáticamente cuando aplica; además selección de `bookworm/trixie/forky/sid/bullseye`.
+- **Resumen de configuración** antes de construir y modo `--dry-run` sin efectos.
+- **Comprobaciones de colisión**: evita sobrescribir artefactos existentes salvo `--force`.
+- **Instaladores multiplataforma**: `install.sh`, `install.ps1`, `install.cmd` y paquete `.deb`.
+- **Espejo bidireccional GitHub<->GitLab** reforzado (workflows/scripts y documentación).
+
+### Modificado
+- **Validación de entradas**: nombre de VM, RAM/CPU/disco, OS/hypervisor/usuario con errores claros.
+- **Seguridad**: contraseña por prompt con confirmación o archivo; advertencia al pasar `--pass` por CLI; `NOPASSWD` opcional (`--no-sudo-nopasswd`).
+- **Limpieza defensiva**: `rm -rf` y desmontajes solo sobre rutas esperadas (`/tmp/vm_mount.*`, `/tmp/vm_keyring.*`, rutas del proyecto).
+- **Robustez**: errores fatales en `debootstrap`/`chroot`/particionado; espera de aparición de partición; `mkfs.ext4 -F`; defaults de codename actualizados.
+- **Logging**: colores por nivel (cuando hay TTY) y versión visible en banner.
+- **UX CLI**: ayuda ampliada, ejemplos y flags coherentes.
+
+### Corregido
+- Lecturas `read` sin `-r` y manejo de modo no interactivo en menús.
+- Creación de log cuando no existe el archivo previo del día.
+- Riesgo de borrado con rutas vacías en limpieza final.
+
+
 ## [1.9.0] - 2026-10-15
 ### Añadido
 - **Soporte Linux Mint (`--os mint`)**: Nuevo sistema operativo basado en Ubuntu 24.04 (_noble_). Se hace `debootstrap` del sistema base desde un mirror de Ubuntu y se superpone el repositorio oficial de Linux Mint (`packages.linuxmint.com`, suite `zena`).

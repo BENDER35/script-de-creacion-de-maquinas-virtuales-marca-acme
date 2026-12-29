@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # --- creador de maquinas virtuales marca acme ---
+# Version: 2.0.0
 # Features: debootstrap, chroot, Multi-Hypervisor, Guest Tools, Optional Packages, Wallpapers (Multi-Query), Host Safety
 
 set -e
@@ -13,18 +14,32 @@ LOG_FILE="informe_imp_maqvirt(${FECHA_HOY}).log"
 # Asegurar que el log sea un archivo nuevo en cada ejecución (si ya existe el del día, podemos rotarlo o añadir timestamp)
 # Para cumplir estrictamente con "cree un nuevo archivo log", si ya existe uno del mismo día, le añadiremos un sufijo de tiempo para no sobrescribir sesiones previas
 if [[ -f "$LOG_FILE" ]]; then
-    mv "$LOG_FILE" "${LOG_FILE%.log}_$(date +%H%M%S).log"
+    mv -f -- "$LOG_FILE" "${LOG_FILE%.log}_$(date +%H%M%S).log" 2>/dev/null || true
 fi
 
 # Redirigir TODA la salida (stdout y stderr) al log y a la consola
 exec > >(tee -a "$LOG_FILE") 2>&1
 
+# --- Colores (solo en terminal) ---
+if [[ -t 1 ]]; then
+    C_RED=$'[0;31m'; C_YELLOW=$'[1;33m'; C_GREEN=$'[0;32m'; C_CYAN=$'[0;36m'; C_RESET=$'[0m'
+else
+    C_RED=""; C_YELLOW=""; C_GREEN=""; C_CYAN=""; C_RESET=""
+fi
+
 log() {
     local level="${2:-INFO}"
     local message="$1"
-    local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
-    # Ya no necesitamos tee aquí porque exec ya se encarga de la redirección global
-    echo "[$timestamp] [$level] $message" >&2
+    local timestamp
+    timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+    local color="$C_RESET"
+    case "$level" in
+        ERROR) color="$C_RED" ;;
+        WARNING) color="$C_YELLOW" ;;
+        INFO) color="$C_GREEN" ;;
+        DEBUG) color="$C_CYAN" ;;
+    esac
+    echo "${color}[${timestamp}] [${level}] ${message}${C_RESET}" >&2
 }
 
 # --- Cleanup Trap ---
@@ -43,7 +58,7 @@ cleanup() {
         log "Limpieza final de montajes y dispositivos..." "DEBUG"
     fi
 
-    if [[ -n "$MOUNT_DIR" && -d "$MOUNT_DIR" ]]; then
+    if [[ -n "$MOUNT_DIR" && -d "$MOUNT_DIR" && "$MOUNT_DIR" == /tmp/vm_mount.* ]]; then
         log "Desmontando sistemas de archivos en $MOUNT_DIR..." "DEBUG"
         for d in run sys proc dev/pts dev tmp/wallpapers; do
             if mountpoint -q "$MOUNT_DIR/$d"; then
@@ -53,14 +68,14 @@ cleanup() {
         if mountpoint -q "$MOUNT_DIR"; then
             sudo umount -l "$MOUNT_DIR" 2>/dev/null || true
         fi
-        rm -rf "$MOUNT_DIR"
+        rm -rf -- "$MOUNT_DIR"
     fi
-    if [[ -n "$LOOP_DEV" ]]; then
+    if [[ -n "$LOOP_DEV" && "$LOOP_DEV" == /dev/loop* ]]; then
         log "Liberando dispositivo loop $LOOP_DEV..." "DEBUG"
         sudo losetup -d "$LOOP_DEV" 2>/dev/null || true
     fi
-    if [[ -n "$KEYRING_DIR" && -d "$KEYRING_DIR" ]]; then
-        rm -rf "$KEYRING_DIR" 2>/dev/null || true
+    if [[ -n "$KEYRING_DIR" && -d "$KEYRING_DIR" && "$KEYRING_DIR" == /tmp/vm_keyring.* ]]; then
+        rm -rf -- "$KEYRING_DIR" 2>/dev/null || true
     fi
     log "Proceso terminado." "DEBUG"
 }
@@ -71,34 +86,49 @@ show_help() {
     cat <<EOF
 Uso: sudo $0 [OPCIONES]
 
-Creador de Máquinas Virtuales Marca Acme - Script de automatización para Sistemas y Programación.
+Creador de Máquinas Virtuales Marca Acme v2.0.0 - Automatización para Sistemas y Programación.
 
-Opciones:
+Opciones principales:
   --help                Muestra esta ayuda.
-  --name NOMBRE         Nombre de la VM (defecto: acme_vm_[timestamp]).
-  --os SO               Sistema operativo: ubuntu, debian, kali, parrot, mx, mint o lmde
-                        (defecto: ubuntu). 'mint' = Linux Mint (base Ubuntu) y 'lmde' = Linux
-                        Mint Debian Edition (base Debian).
-  --edition EDICION     Edición/tipo para Kali, Parrot o MX. Kali: default, large, everything,
-                        headless, core, purple. Parrot: security, home, core, htb.
-                        MX: xfce, kde, fluxbox, ahs. Mint/LMDE se eligen por escritorio.
-  --hyp HYPERVISOR      Hypervisor: vbox, vmware, qemu, raw, rootfs, vagrant, hyperv (defecto: vbox).
-  --ram MB              Cantidad de RAM en MB (defecto: 2048).
-  --disk SIZE           Tamaño del disco (ej: 50G) (defecto: 50G).
-  --cpucores NUM        Número de núcleos de CPU (defecto: 2).
+  --name NOMBRE         Nombre de la VM (defecto: acme_vm_[timestamp]). Solo [a-zA-Z0-9._-].
+  --os SO               Sistema: ubuntu, debian, kali, parrot, mx, mint, lmde (defecto: ubuntu).
+                        mint = Linux Mint (base Ubuntu). lmde = Linux Mint Debian Edition (base Debian).
+  --codename CODENAME   Codename de la release (ej: noble, bookworm, trixie). Permite versiones antiguas/EOL.
+  --edition EDICION     Kali: default, large, everything, headless, core, purple.
+                        Parrot: security, home, core, htb. MX: xfce, kde, fluxbox, ahs.
+  --hyp HYPERVISOR      vbox, vmware, qemu, raw, rootfs, vagrant, hyperv (defecto: vbox).
+  --ram MB              RAM en MB (defecto: 2048).
+  --disk SIZE           Tamaño de disco (ej: 20G, 51200M) (defecto: 50G).
+  --cpucores NUM        Núcleos de CPU (defecto: 2).
   --user USER           Usuario del sistema (defecto: arbol).
-  --pass PASS           Contraseña del usuario (defecto: tronco).
-  --flatpak PKGS        Lista de paquetes Flatpak separados por comas (ej: vlc,spotify).
-  --desktop DESKTOP     Escritorio: gnome, kde, xfce, lxde, lxqt, budgie, cinnamon, kylin,
-                        mate, edubuntu, ubuntustudio, skolelinux, kali-<de>, parrot-<de>,
-                        mx-<de>, mint-<de>, lmde-<de>, none.
-  --mirror URL          URL del mirror personalizado.
-  --verbose             Activa el modo de depuración (set -x).
+  --pass PASS           Contraseña (NO recomendado en CLI; usar --pass-file o prompt).
+  --pass-file RUTA      Leer contraseña desde archivo (primera línea).
+  --sudo-nopasswd       Concede NOPASSWD:ALL al usuario (por defecto: sí, por compatibilidad).
+  --no-sudo-nopasswd    No concede NOPASSWD:ALL; el usuario queda en grupo sudo con contraseña.
+  --flatpak PKGS        Flatpaks separados por comas (ej: org.videolan.VLC).
+  --snap PKGS           Snaps separados por comas.
+  --apt PKGS            Paquetes APT extra separados por comas.
+  --desktop DESKTOP     gnome,kde,xfce,lxde,lxqt,budgie,cinnamon,mate,unity,kylin,edubuntu,
+                        ubuntustudio,server,minimal,skolelinux,none y prefijos kali-/parrot-/mx-/mint-/lmde-.
+  --mirror URL          Mirror personalizado.
+  --locale LOCALE       Locale (defecto: detectado o es_ES.UTF-8).
+  --keymap KEYMAP       Teclado (defecto: es).
+  --timezone TZ         Zona horaria (defecto: detectada o Europe/Madrid).
+  --non-interactive     No hace preguntas; falla si faltan datos obligatorios.
+  --dry-run             Muestra la configuración resuelta y sale sin crear la VM.
+  --yes                 Acepta confirmaciones por defecto.
+  --force               Permite sobrescribir artefactos existentes.
+  --verbose             Activa modo de depuración (set -x).
 
-Ejemplo:
-  sudo $0 --name lab_seguridad --os parrot --edition security --desktop xfce --ram 4096
+Ejemplos:
+  sudo $0 --name lab --os parrot --edition security --desktop xfce --ram 4096
+  sudo $0 --name mint --os mint --desktop mint-cinnamon --ram 3072 --hyp qemu
+  sudo $0 --name old --os ubuntu --codename focal --desktop xfce --dry-run
 
-Nota: Este script requiere privilegios de superusuario (sudo) para montar discos y ejecutar debootstrap.
+Notas:
+  - Requiere privilegios de root (o sudo) para montar discos y ejecutar debootstrap.
+  - Las versiones marcadas "sin soporte" pueden construirse, pero no reciben actualizaciones oficiales.
+  - Kali/Parrot son rolling; MX/Mint/LMDE siguen la base Debian/Ubuntu indicada.
 EOF
     exit 0
 }
@@ -114,12 +144,14 @@ OPT_FLATPAK=""
 OPT_SNAP=""
 DESKTOP=""
 COMPRESS_FORMAT=""
-LOCALE=$(echo $LANG | cut -d. -f1).UTF-8
-[[ -z "$LOCALE" || "$LOCALE" == ".UTF-8" ]] && LOCALE="es_ES.UTF-8"
+LOCALE=$(echo "${LANG:-}" | cut -d. -f1)
+[[ -n "$LOCALE" ]] && LOCALE="${LOCALE}.UTF-8" || LOCALE="es_ES.UTF-8"
+[[ "$LOCALE" == ".UTF-8" ]] && LOCALE="es_ES.UTF-8"
 KEYMAP="es"
 TIMEZONE=$(cat /etc/timezone 2>/dev/null || echo "Europe/Madrid")
 VM_USER=""
 VM_PASS=""
+PASS_FILE=""
 SELECTED_MIRROR=""
 MX_MIRROR="http://mxrepo.com/mx/repo/"
 LM_MIRROR="http://packages.linuxmint.com/"
@@ -137,41 +169,89 @@ GUEST_KEYRING_NAME=""
 MX_GUEST_KEYRING=""
 LM_GUEST_KEYRING=""
 VERBOSE_MODE="n"
+NON_INTERACTIVE="n"
+DRY_RUN="n"
+FORCE_OVERWRITE="n"
+ASSUME_YES="n"
+SUDO_NOPASSWD="y"   # compatibilidad por defecto; usar --no-sudo-nopasswd para endurecer
+SCRIPT_VERSION="2.0.0"
 
 # --- Argument Parsing ---
 while [[ "$#" -gt 0 ]]; do
     case $1 in
-        --help) show_help ;;
-        --name) NAME="$2"; shift ;;
-        --os) OS="$2"; shift ;;
-        --edition) DISTRO_EDITION="$2"; shift ;;
-        --hyp) HYPERVISOR="$2"; shift ;;
-        --ram) VM_RAM="$2"; shift ;;
-        --disk) VM_DISK_SIZE="$2"; shift ;;
-        --cpucores) VM_CPUS="$2"; shift ;;
-        --user) VM_USER="$2"; shift ;;
-        --pass) VM_PASS="$2"; shift ;;
-        --flatpak) OPT_FLATPAK="$2"; shift ;;
-        --desktop) DESKTOP="$2"; shift ;;
-        --mirror) SELECTED_MIRROR="$2"; shift ;;
+        --help|-h) show_help ;;
+        --name) NAME="${2:-}"; shift ;;
+        --os) OS="${2:-}"; shift ;;
+        --codename) OS_CODENAME="${2:-}"; shift ;;
+        --edition) DISTRO_EDITION="${2:-}"; shift ;;
+        --hyp) HYPERVISOR="${2:-}"; shift ;;
+        --ram) VM_RAM="${2:-}"; shift ;;
+        --disk) VM_DISK_SIZE="${2:-}"; shift ;;
+        --cpucores) VM_CPUS="${2:-}"; shift ;;
+        --user) VM_USER="${2:-}"; shift ;;
+        --pass) VM_PASS="${2:-}"; shift ;;
+        --pass-file) PASS_FILE="${2:-}"; shift ;;
+        --sudo-nopasswd) SUDO_NOPASSWD="y" ;;
+        --no-sudo-nopasswd) SUDO_NOPASSWD="n" ;;
+        --apt) OPT_APT="${2:-}"; shift ;;
+        --flatpak) OPT_FLATPAK="${2:-}"; shift ;;
+        --snap) OPT_SNAP="${2:-}"; shift ;;
+        --desktop) DESKTOP="${2:-}"; shift ;;
+        --mirror) SELECTED_MIRROR="${2:-}"; shift ;;
+        --locale) LOCALE="${2:-}"; shift ;;
+        --keymap) KEYMAP="${2:-}"; shift ;;
+        --timezone) TIMEZONE="${2:-}"; shift ;;
+        --non-interactive) NON_INTERACTIVE="y" ;;
+        --dry-run) DRY_RUN="y" ;;
+        --yes|-y) ASSUME_YES="y" ;;
+        --force) FORCE_OVERWRITE="y" ;;
         --verbose) VERBOSE_MODE="s" ;;
-        *) echo "Opción desconocida: $1"; show_help ;;
+        *) log "Opción desconocida: $1" "ERROR"; show_help ;;
     esac
     shift
 done
 
+# --- Utilidades de validación ---
+is_supported_os() { case "$1" in ubuntu|debian|kali|parrot|mx|mint|lmde) return 0 ;; *) return 1 ;; esac; }
+is_supported_hyp() { case "$1" in vbox|vmware|qemu|raw|rootfs|vagrant|hyperv) return 0 ;; *) return 1 ;; esac; }
+validate_name() { [[ "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ ]]; }
+validate_uint() { [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -gt 0 ]; }
+validate_disk() { [[ "$1" =~ ^[0-9]+([.][0-9]+)?[MGTP]?$ ]]; }
+
+require_root_or_sudo() {
+    if [[ $EUID -eq 0 ]]; then return 0; fi
+    if ! command -v sudo &>/dev/null; then
+        log "Este script requiere root o sudo. Instala sudo o ejecútalo como root." "ERROR"; exit 1
+    fi
+    # Verificar acceso sudo (no interactivo en --non-interactive)
+    if ! sudo -n true 2>/dev/null; then
+        if [[ "$NON_INTERACTIVE" == "y" ]]; then
+            log "Se requiere sudo sin contraseña en modo --non-interactive, o ejecuta como root." "ERROR"; exit 1
+        fi
+        log "Se solicitarán privilegios sudo para operaciones de montaje/debootstrap..." "INFO"
+        sudo -v || { log "No se pudo obtener sudo." "ERROR"; exit 1; }
+    fi
+}
+
 # --- Validación de argumentos ---
-if [[ -n "$OS" ]]; then
-    case "$OS" in
-        ubuntu|debian|kali|parrot|mx|mint|lmde) ;;
-        *) log "Sistema operativo no soportado: '$OS'. Use: ubuntu, debian, kali, parrot, mx, mint o lmde." "ERROR"; exit 1 ;;
-    esac
+if [[ -n "$OS" ]] && ! is_supported_os "$OS"; then
+    log "Sistema operativo no soportado: '$OS'. Use: ubuntu, debian, kali, parrot, mx, mint o lmde." "ERROR"; exit 1
 fi
-if [[ -n "$HYPERVISOR" ]]; then
-    case "$HYPERVISOR" in
-        vbox|vmware|qemu|raw|rootfs|vagrant|hyperv) ;;
-        *) log "Hypervisor no soportado: '$HYPERVISOR'. Use: vbox, vmware, qemu, raw, rootfs, vagrant o hyperv." "ERROR"; exit 1 ;;
-    esac
+if [[ -n "$HYPERVISOR" ]] && ! is_supported_hyp "$HYPERVISOR"; then
+    log "Hypervisor no soportado: '$HYPERVISOR'. Use: vbox, vmware, qemu, raw, rootfs, vagrant o hyperv." "ERROR"; exit 1
+fi
+if [[ -n "$NAME" ]] && ! validate_name "$NAME"; then
+    log "Nombre inválido '$NAME'. Use solo letras, números, '.', '_' o '-' (máx 64, sin espacios ni rutas)." "ERROR"; exit 1
+fi
+if ! validate_uint "$VM_RAM"; then log "RAM inválida: '$VM_RAM' (debe ser entero positivo en MB)." "ERROR"; exit 1; fi
+if ! validate_uint "$VM_CPUS"; then log "CPU cores inválido: '$VM_CPUS'." "ERROR"; exit 1; fi
+if ! validate_disk "$VM_DISK_SIZE"; then log "Tamaño de disco inválido: '$VM_DISK_SIZE' (ej: 20G, 51200M)." "ERROR"; exit 1; fi
+if [[ -n "$PASS_FILE" ]]; then
+    if [[ ! -r "$PASS_FILE" ]]; then log "No se puede leer --pass-file: $PASS_FILE" "ERROR"; exit 1; fi
+    VM_PASS=$(head -n 1 -- "$PASS_FILE")
+fi
+if [[ -n "$VM_PASS" && "$NON_INTERACTIVE" != "y" ]]; then
+    log "Aviso: --pass expone la contraseña en historial/procesos. Prefiere --pass-file o el prompt interactivo." "WARNING"
 fi
 
 # --- Mirror Selection Logic ---
@@ -273,44 +353,63 @@ fetch_latest_versions() {
     log "Detectando codename del sistema..." "DEBUG"
     # Respetar un codename ya seleccionado por el usuario (--os o menú)
     if [[ -n "$OS_CODENAME" ]]; then
-        log "Usando codename seleccionado manualmente: $OS ($OS_CODENAME)" "INFO"
-        return
+        log "Usando codename seleccionado: $OS ($OS_CODENAME)" "INFO"
+    else
+        case "$OS" in
+            ubuntu)
+                OS_CODENAME=$(curl -fsSL --connect-timeout 5 https://changelogs.ubuntu.com/meta-release 2>/dev/null | grep "Dist: " | tail -1 | awk '{print $2}' || true)
+                [[ -z "$OS_CODENAME" ]] && OS_CODENAME="noble"
+                ;;
+            kali)
+                OS_CODENAME="kali-rolling"
+                ;;
+            parrot)
+                OS_CODENAME="parrot"
+                ;;
+            mx)
+                # MX Linux se basa en Debian Stable (trixie = Debian 13)
+                OS_CODENAME="trixie"
+                ;;
+            mint)
+                # Linux Mint 22.x se basa en Ubuntu 24.04 (noble)
+                OS_CODENAME="noble"
+                ;;
+            lmde)
+                # LMDE 7 "Gigi" se basa en Debian 13 (trixie)
+                OS_CODENAME="trixie"
+                ;;
+            *)
+                # Debian: codename de la rama estable actual
+                OS_CODENAME=$(curl -fsSL --connect-timeout 5 http://ftp.debian.org/debian/dists/stable/Release 2>/dev/null | grep "^Codename:" | awk '{print $2}' || true)
+                [[ -z "$OS_CODENAME" ]] && OS_CODENAME="trixie"
+                ;;
+        esac
     fi
-    case "$OS" in
-        ubuntu)
-            OS_CODENAME=$(curl -s https://changelogs.ubuntu.com/meta-release | grep "Dist: " | tail -1 | awk '{print $2}' || true)
-            [[ -z "$OS_CODENAME" ]] && OS_CODENAME="noble"
-            ;;
-        kali)
-            OS_CODENAME="kali-rolling"
-            ;;
-        parrot)
-            OS_CODENAME="parrot"
-            ;;
-        mx)
-            # MX Linux se basa en Debian Stable (trixie = Debian 13)
-            OS_CODENAME="trixie"
-            ;;
-        mint)
-            # Linux Mint 22.x se basa en Ubuntu 24.04 (noble)
-            OS_CODENAME="noble"
-            ;;
-        lmde)
-            # LMDE 7 "Gigi" se basa en Debian 13 (trixie)
-            OS_CODENAME="trixie"
-            ;;
-        *)
-            # Debian: codename de la rama estable actual
-            OS_CODENAME=$(curl -s http://ftp.debian.org/debian/dists/stable/Release | grep "^Codename:" | awk '{print $2}' || true)
-            [[ -z "$OS_CODENAME" ]] && OS_CODENAME="bookworm"
-            ;;
-    esac
+
+    # Ajuste automático de mirrors para releases antiguas/sin soporte
+    if [[ "$OS" == "ubuntu" ]]; then
+        case "$OS_CODENAME" in
+            trusty|xenial|bionic|cosmic|disco|eoan|groovy|hirsute|impish|kinetic|lunar|mantic)
+                OS_SUPPORT_STATUS="${OS_SUPPORT_STATUS:-no}"
+                [[ -z "$SELECTED_MIRROR" || "$SELECTED_MIRROR" == "http://archive.ubuntu.com/ubuntu/" ]] && SELECTED_MIRROR="http://old-releases.ubuntu.com/ubuntu/"
+                log "Ubuntu '$OS_CODENAME' es una release antigua/sin soporte; usando mirror old-releases.ubuntu.com." "WARNING"
+                ;;
+        esac
+    elif [[ "$OS" == "debian" ]]; then
+        case "$OS_CODENAME" in
+            jessie|stretch|buster)
+                OS_SUPPORT_STATUS="${OS_SUPPORT_STATUS:-no}"
+                [[ -z "$SELECTED_MIRROR" || "$SELECTED_MIRROR" == "http://deb.debian.org/debian/" ]] && SELECTED_MIRROR="http://archive.debian.org/debian/"
+                log "Debian '$OS_CODENAME' es una release antigua/sin soporte; usando mirror archive.debian.org." "WARNING"
+                ;;
+        esac
+    fi
 
     if [[ -z "$OS_CODENAME" ]]; then
         log "Error al detectar codename, usando valores por defecto." "WARNING"
-        [[ "$OS" == "ubuntu" ]] && OS_CODENAME="noble" || OS_CODENAME="bookworm"
+        [[ "$OS" == "ubuntu" ]] && OS_CODENAME="noble" || OS_CODENAME="trixie"
     fi
-    log "Objetivo detectado: $OS ($OS_CODENAME)" "INFO"
+    log "Objetivo detectado: $OS ($OS_CODENAME)${OS_SUPPORT_STATUS:+ [soporte=$OS_SUPPORT_STATUS]}" "INFO"
 }
 
 analyze_snaps() {
@@ -383,42 +482,140 @@ check_dependencies() {
     fi
 }
 
+# --- Catálogos de releases (estado de soporte orientativo) ---
+# Formato: codename|etiqueta|soporte(yes/no/rolling)
+UBUNTU_RELEASES=(
+  "noble|24.04 LTS Noble Numbat|yes"
+  "jammy|22.04 LTS Jammy Jellyfish|yes"
+  "focal|20.04 LTS Focal Fossa|no"
+  "bionic|18.04 LTS Bionic Beaver|no"
+  "xenial|16.04 LTS Xenial Xerus|no"
+  "trusty|14.04 LTS Trusty Tahr|no"
+  "oracular|24.10 Oracular Oriole|no"
+  "mantic|23.10 Mantic Minotaur|no"
+  "lunar|23.04 Lunar Lobster|no"
+  "kinetic|22.10 Kinetic Kudu|no"
+  "impish|21.10 Impish Indri|no"
+  "hirsute|21.04 Hirsute Hippo|no"
+  "groovy|20.10 Groovy Gorilla|no"
+  "eoan|19.10 Eoan Ermine|no"
+  "disco|19.04 Disco Dingo|no"
+  "cosmic|18.10 Cosmic Cuttlefish|no"
+  "plucky|25.04 Plucky Puffin|no"
+  "questing|25.10 Questing Quokka|yes"
+  "resolute|26.04 Resolute Raccoon (development)|yes"
+)
+DEBIAN_RELEASES=(
+  "bookworm|12 Bookworm (oldstable)|yes"
+  "trixie|13 Trixie (stable)|yes"
+  "forky|14 Forky (testing)|yes"
+  "sid|Sid (unstable/rolling)|rolling"
+  "bullseye|11 Bullseye (oldoldstable LTS)|yes"
+  "buster|10 Buster (ELTS, sin soporte estándar)|no"
+  "stretch|9 Stretch (ELTS, sin soporte estándar)|no"
+  "jessie|8 Jessie (ELTS, sin soporte estándar)|no"
+)
+
+print_release_catalog() {
+    local os="$1"
+    local i=1
+    if [[ "$os" == "ubuntu" ]]; then
+        for entry in "${UBUNTU_RELEASES[@]}"; do
+            IFS='|' read -r code label support <<< "$entry"
+            local mark=""; [[ "$support" == "no" ]] && mark=" [SIN SOPORTE]"
+            echo "  $i) $label ($code)$mark"
+            ((i++))
+        done
+    else
+        for entry in "${DEBIAN_RELEASES[@]}"; do
+            IFS='|' read -r code label support <<< "$entry"
+            local mark=""; [[ "$support" == "no" ]] && mark=" [SIN SOPORTE]"
+            echo "  $i) $label ($code)$mark"
+            ((i++))
+        done
+    fi
+    echo "  $i) Otro codename (manual)"
+}
+
+resolve_release_choice() {
+    local os="$1" choice="$2"
+    local arr_name="UBUNTU_RELEASES[@]"
+    [[ "$os" == "debian" ]] && arr_name="DEBIAN_RELEASES[@]"
+    local i=1
+    for entry in "${!arr_name}"; do
+        IFS='|' read -r code label support <<< "$entry"
+        if [[ "$choice" == "$i" ]]; then
+            OS_CODENAME="$code"
+            OS_SUPPORT_STATUS="$support"
+            OS_RELEASE_LABEL="$label"
+            return 0
+        fi
+        ((i++))
+    done
+    # manual
+    return 1
+}
+
+OS_SUPPORT_STATUS=""
+OS_RELEASE_LABEL=""
+
 # --- Menu ---
-echo "--- CONFIGURACIÓN: creador de maquinas virtuales marca acme ---"
+echo "--- CONFIGURACIÓN: creador de maquinas virtuales marca acme v${SCRIPT_VERSION} ---"
 
 if [[ -z "$NAME" ]]; then
-    read -p "Nombre de la VM: " NAME
-    [[ -z "$NAME" ]] && NAME="acme_vm_$(date +%s)"
+    if [[ "$NON_INTERACTIVE" == "y" ]]; then
+        NAME="acme_vm_$(date +%s)"
+        log "Modo no interactivo: usando nombre por defecto $NAME" "INFO"
+    else
+        read -r -p "Nombre de la VM: " NAME
+        [[ -z "$NAME" ]] && NAME="acme_vm_$(date +%s)"
+    fi
+fi
+if ! validate_name "$NAME"; then
+    log "Nombre inválido '$NAME'. Use solo letras, números, '.', '_' o '-' (máx 64)." "ERROR"; exit 1
 fi
 
 if [[ -z "$HYPERVISOR" ]]; then
-    echo "Formato/Hypervisor: 1) VirtualBox 2) VMware 3) QEMU 4) RAW 5) RootFS 6) Vagrant 7) Hyper-V"
-    read -p "Opción [1]: " hyp_opt
-    case $hyp_opt in
-        2) HYPERVISOR="vmware" ;;
-        3) HYPERVISOR="qemu" ;;
-        4) HYPERVISOR="raw" ;;
-        5) HYPERVISOR="rootfs" ;;
-        6) HYPERVISOR="vagrant" ;;
-        7) HYPERVISOR="hyperv" ;;
-        *) HYPERVISOR="vbox" ;;
-    esac
+    if [[ "$NON_INTERACTIVE" == "y" ]]; then
+        HYPERVISOR="vbox"
+    else
+        echo "Formato/Hypervisor: 1) VirtualBox 2) VMware 3) QEMU 4) RAW 5) RootFS 6) Vagrant 7) Hyper-V"
+        read -r -p "Opción [1]: " hyp_opt
+        case $hyp_opt in
+            2) HYPERVISOR="vmware" ;;
+            3) HYPERVISOR="qemu" ;;
+            4) HYPERVISOR="raw" ;;
+            5) HYPERVISOR="rootfs" ;;
+            6) HYPERVISOR="vagrant" ;;
+            7) HYPERVISOR="hyperv" ;;
+            *) HYPERVISOR="vbox" ;;
+        esac
+    fi
 fi
 
-check_dependencies
+if [[ "$DRY_RUN" != "y" ]]; then
+    require_root_or_sudo
+    check_dependencies
+else
+    log "Dry-run: se omite instalación de dependencias del host y no se requieren privilegios." "INFO"
+fi
 
 if [[ -z "$OS" ]]; then
-    echo "Sistema: 1) Ubuntu 2) Debian 3) Kali Linux 4) Parrot Security 5) MX Linux 6) Linux Mint 7) LMDE (Linux Mint Debian Edition)"
-    read -p "Opción [1]: " os_opt
-    case $os_opt in
-        2) OS="debian" ;;
-        3) OS="kali" ;;
-        4) OS="parrot" ;;
-        5) OS="mx" ;;
-        6) OS="mint" ;;
-        7) OS="lmde" ;;
-        *) OS="ubuntu" ;;
-    esac
+    if [[ "$NON_INTERACTIVE" == "y" ]]; then
+        OS="ubuntu"
+    else
+        echo "Sistema: 1) Ubuntu 2) Debian 3) Kali Linux 4) Parrot Security 5) MX Linux 6) Linux Mint 7) LMDE (Linux Mint Debian Edition)"
+        read -r -p "Opción [1]: " os_opt
+        case $os_opt in
+            2) OS="debian" ;;
+            3) OS="kali" ;;
+            4) OS="parrot" ;;
+            5) OS="mx" ;;
+            6) OS="mint" ;;
+            7) OS="lmde" ;;
+            *) OS="ubuntu" ;;
+        esac
+    fi
 fi
 
 # Suite del repositorio de Linux Mint (Mint basado en Ubuntu / LMDE basado en Debian)
@@ -430,32 +627,61 @@ fi
 
 # --- Selección de versión / edición según el sistema ---
 if [[ "$OS" == "ubuntu" && -z "$OS_CODENAME" ]]; then
-    read -p "Ubuntu versión (codename, ej: focal, jammy, noble) o 'soporte' para la actual: " ubuntu_ver
-    if [[ "$ubuntu_ver" == "soporte" || -z "$ubuntu_ver" ]]; then
-        OS_CODENAME="noble"
+    if [[ "$NON_INTERACTIVE" == "y" ]]; then
+        OS_CODENAME="noble"; OS_SUPPORT_STATUS="yes"; OS_RELEASE_LABEL="24.04 LTS Noble Numbat"
     else
-        OS_CODENAME="$ubuntu_ver"
-        # Verificar si la versión tiene soporte oficial
-        if ! curl -s "https://changelogs.ubuntu.com/meta-release" | grep -q "$ubuntu_ver" 2>/dev/null; then
-            log "ADVERTENCIA: $ubuntu_ver puede que no tenga soporte oficial." "WARNING"
+        echo "Versión Ubuntu (soportadas y antiguas; las antiguas se marcan [SIN SOPORTE]):"
+        print_release_catalog ubuntu
+        read -r -p "Opción [1]: " ubuntu_opt
+        ubuntu_opt=${ubuntu_opt:-1}
+        if ! resolve_release_choice ubuntu "$ubuntu_opt"; then
+            read -r -p "Codename Ubuntu (ej: focal, bionic, xenial, trusty): " ubuntu_ver
+            OS_CODENAME="${ubuntu_ver:-noble}"
+            OS_SUPPORT_STATUS="unknown"; OS_RELEASE_LABEL="Codename manual"
+        fi
+        # Verificar soporte vía meta-release cuando sea posible
+        if [[ "$OS_SUPPORT_STATUS" == "unknown" ]] && command -v curl >/dev/null 2>&1; then
+            if curl -fsSL --connect-timeout 3 https://changelogs.ubuntu.com/meta-release 2>/dev/null | grep -q "^Dist: ${OS_CODENAME}$"; then
+                OS_SUPPORT_STATUS="yes"
+            else
+                OS_SUPPORT_STATUS="no"
+            fi
+        fi
+    fi
+    if [[ "$OS_SUPPORT_STATUS" == "no" ]]; then
+        log "ADVERTENCIA: Ubuntu '$OS_CODENAME' está SIN SOPORTE oficial. Se intentará crear la VM igualmente (solo bajo demanda/compatibilidad)." "WARNING"
+        if [[ "$NON_INTERACTIVE" != "y" && "$ASSUME_YES" != "y" ]]; then
+            read -r -p "Continuar con Ubuntu '$OS_CODENAME' sin soporte? (s/N): " _cont
+            [[ "$_cont" == "s" || "$_cont" == "S" ]] || { log "Operación cancelada por el usuario." "ERROR"; exit 1; }
         fi
     fi
 elif [[ "$OS" == "debian" && -z "$OS_CODENAME" ]]; then
-    echo "Versión Debian: 1) Automática (estable actual) 2) bookworm 3) bullseye 4) buster 5) testing 6) sid"
-    read -p "Opción [1]: " deb_opt
-    case $deb_opt in
-        2) OS_CODENAME="bookworm" ;;
-        3) OS_CODENAME="bullseye" ;;
-        4) OS_CODENAME="buster" ;;
-        5) OS_CODENAME="testing" ;;
-        6) OS_CODENAME="sid" ;;
-        *) OS_CODENAME="" ;; # Se autodetectará
-    esac
+    if [[ "$NON_INTERACTIVE" == "y" ]]; then
+        OS_CODENAME="" # autodetectar stable
+    else
+        echo "Versión Debian (incluye antiguas y ramas especiales; las antiguas se marcan [SIN SOPORTE]):"
+        print_release_catalog debian
+        read -r -p "Opción [1]: " deb_opt
+        deb_opt=${deb_opt:-1}
+        if ! resolve_release_choice debian "$deb_opt"; then
+            read -r -p "Codename Debian (ej: buster, stretch, jessie): " deb_ver
+            OS_CODENAME="${deb_ver:-}"
+            OS_SUPPORT_STATUS="unknown"; OS_RELEASE_LABEL="Codename manual"
+        fi
+        if [[ "$OS_SUPPORT_STATUS" == "no" ]]; then
+            log "ADVERTENCIA: Debian '$OS_CODENAME' está SIN SOPORTE estándar (puede requerir archive.debian.org)." "WARNING"
+            if [[ "$NON_INTERACTIVE" != "y" && "$ASSUME_YES" != "y" ]]; then
+                read -r -p "Continuar con Debian '$OS_CODENAME' sin soporte? (s/N): " _cont
+                [[ "$_cont" == "s" || "$_cont" == "S" ]] || { log "Operación cancelada por el usuario." "ERROR"; exit 1; }
+            fi
+        fi
+    fi
 fi
 
 if [[ "$OS" == "kali" && -z "$DISTRO_EDITION" ]]; then
+  if [[ "$NON_INTERACTIVE" == "y" ]]; then DISTRO_EDITION="default"; else
     echo "Tipo de instalación Kali: 1) Default (recomendado) 2) Large 3) Everything 4) Headless 5) Core 6) Purple (defensivo)"
-    read -p "Opción [1]: " kali_ed
+    read -r -p "Opción [1]: " kali_ed
     case $kali_ed in
         2) DISTRO_EDITION="large" ;;
         3) DISTRO_EDITION="everything" ;;
@@ -464,32 +690,37 @@ if [[ "$OS" == "kali" && -z "$DISTRO_EDITION" ]]; then
         6) DISTRO_EDITION="purple" ;;
         *) DISTRO_EDITION="default" ;;
     esac
+  fi
 fi
 
 if [[ "$OS" == "parrot" && -z "$DISTRO_EDITION" ]]; then
+  if [[ "$NON_INTERACTIVE" == "y" ]]; then DISTRO_EDITION="security"; else
     echo "Edición Parrot: 1) Security (suite de seguridad, recomendado) 2) Home 3) Core 4) Hack The Box"
-    read -p "Opción [1]: " parrot_ed
+    read -r -p "Opción [1]: " parrot_ed
     case $parrot_ed in
         2) DISTRO_EDITION="home" ;;
         3) DISTRO_EDITION="core" ;;
         4) DISTRO_EDITION="htb" ;;
         *) DISTRO_EDITION="security" ;;
     esac
+  fi
 fi
 
 if [[ "$OS" == "mx" && -z "$DISTRO_EDITION" ]]; then
+  if [[ "$NON_INTERACTIVE" == "y" ]]; then DISTRO_EDITION="xfce"; else
     echo "Edición MX Linux: 1) XFCE (predeterminada, recomendada) 2) KDE Plasma 3) Fluxbox 4) AHS (kernel más reciente)"
-    read -p "Opción [1]: " mx_ed
+    read -r -p "Opción [1]: " mx_ed
     case $mx_ed in
         2) DISTRO_EDITION="kde" ;;
         3) DISTRO_EDITION="fluxbox" ;;
         4) DISTRO_EDITION="ahs" ;;
         *) DISTRO_EDITION="xfce" ;;
     esac
+  fi
 fi
 
-read -p "RAM (MB) [$VM_RAM]: " input_ram; [[ -n "$input_ram" ]] && VM_RAM="$input_ram"
-read -p "Disco (ej: 50G) [$VM_DISK_SIZE]: " input_disk; [[ -n "$input_disk" ]] && VM_DISK_SIZE="$input_disk"
+if [[ "$NON_INTERACTIVE" != "y" ]]; then read -r -p "RAM (MB) [$VM_RAM]: " input_ram; [[ -n "${input_ram:-}" ]] && VM_RAM="$input_ram"; fi
+if [[ "$NON_INTERACTIVE" != "y" ]]; then read -r -p "Disco (ej: 50G) [$VM_DISK_SIZE]: " input_disk; [[ -n "${input_disk:-}" ]] && VM_DISK_SIZE="$input_disk"; fi
 # Normalizar: quitar espacios y cambiar coma por punto decimal para herramientas (qemu-img, etc)
 VM_DISK_SIZE=${VM_DISK_SIZE// /}
 VM_DISK_SIZE=${VM_DISK_SIZE//,/.}
@@ -499,61 +730,95 @@ if [[ "$VM_DISK_SIZE" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
     VM_DISK_SIZE="${VM_DISK_SIZE}G"
 fi
 
-read -p "Núcleos de CPU [$VM_CPUS]: " input_cpus; [[ -n "$input_cpus" ]] && VM_CPUS="$input_cpus"
+if [[ "$NON_INTERACTIVE" != "y" ]]; then read -r -p "Núcleos de CPU [$VM_CPUS]: " input_cpus; [[ -n "${input_cpus:-}" ]] && VM_CPUS="$input_cpus"; fi
 
-read -p "Idioma [$LOCALE]: " input_locale; [[ -n "$input_locale" ]] && LOCALE="$input_locale"
-read -p "Teclado [$KEYMAP]: " input_keymap; [[ -n "$input_keymap" ]] && KEYMAP="$input_keymap"
-read -p "Zona Horaria [$TIMEZONE]: " input_tz; [[ -n "$input_tz" ]] && TIMEZONE="$input_tz"
+if [[ "$NON_INTERACTIVE" != "y" ]]; then read -r -p "Idioma [$LOCALE]: " input_locale; [[ -n "${input_locale:-}" ]] && LOCALE="$input_locale"; fi
+if [[ "$NON_INTERACTIVE" != "y" ]]; then read -r -p "Teclado [$KEYMAP]: " input_keymap; [[ -n "${input_keymap:-}" ]] && KEYMAP="$input_keymap"; fi
+if [[ "$NON_INTERACTIVE" != "y" ]]; then read -r -p "Zona Horaria [$TIMEZONE]: " input_tz; [[ -n "${input_tz:-}" ]] && TIMEZONE="$input_tz"; fi
 
 if [[ -z "$VM_USER" ]]; then
-    read -p "¿Desea un usuario y una contraseña personalizada? (s/n) [n]: " set_auth
-    if [[ "$set_auth" == "s" || "$set_auth" == "S" ]]; then
-        read -p "Usuario: " VM_USER
-        read -s -p "Contraseña: " VM_PASS
-        echo ""
-    else
+    if [[ "$NON_INTERACTIVE" == "y" ]]; then
         VM_USER="arbol"
-        VM_PASS="tronco"
+    else
+        read -r -p "¿Desea un usuario y una contraseña personalizada? (s/n) [n]: " set_auth
+        if [[ "$set_auth" == "s" || "$set_auth" == "S" ]]; then
+            read -r -p "Usuario: " VM_USER
+            while [[ -z "$VM_PASS" ]]; do
+                read -r -s -p "Contraseña: " VM_PASS; echo ""
+                read -r -s -p "Repite la contraseña: " _vm_pass2; echo ""
+                if [[ "$VM_PASS" != "$_vm_pass2" ]]; then
+                    log "Las contraseñas no coinciden." "WARNING"
+                    VM_PASS=""
+                fi
+            done
+            unset _vm_pass2
+        else
+            VM_USER="arbol"
+            VM_PASS="tronco"
+        fi
     fi
 fi
 [[ -z "$VM_USER" ]] && VM_USER="arbol"
 [[ -z "$VM_PASS" ]] && VM_PASS="tronco"
+if ! [[ "$VM_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+    log "Nombre de usuario inválido '$VM_USER' (usa minúsculas/números/_/- y empieza por letra o _)." "ERROR"; exit 1
+fi
 
-echo "Software Opcional (presiona Enter para saltar):"
-read -p "Paquetes APT (ej: htop,ncdu) [$OPT_APT]: " input_apt; [[ -n "$input_apt" ]] && OPT_APT="$input_apt"
-read -p "Paquetes Flatpak (ej: vlc,spotify) [$OPT_FLATPAK]: " input_flatpak; [[ -n "$input_flatpak" ]] && OPT_FLATPAK="$input_flatpak"
-read -p "Paquetes Snap (ej: slack,discord) [$OPT_SNAP]: " input_snap; [[ -n "$input_snap" ]] && OPT_SNAP="$input_snap"
+if [[ "$NON_INTERACTIVE" != "y" ]]; then
+  echo "Software Opcional (presiona Enter para saltar):"
+  read -r -p "Paquetes APT (ej: htop,ncdu) [$OPT_APT]: " input_apt; [[ -n "${input_apt:-}" ]] && OPT_APT="$input_apt"
+  read -r -p "Paquetes Flatpak (ej: vlc,spotify) [$OPT_FLATPAK]: " input_flatpak; [[ -n "${input_flatpak:-}" ]] && OPT_FLATPAK="$input_flatpak"
+  read -r -p "Paquetes Snap (ej: slack,discord) [$OPT_SNAP]: " input_snap; [[ -n "${input_snap:-}" ]] && OPT_SNAP="$input_snap"
+fi
 
 if [[ -z "$SELECTED_MIRROR" ]]; then
-    echo "Mirrors: t) Default y) Manual l) busqueda del mirror mas rapido (por pais) b) busqueda de los mirrors mas rapidos (testeo de red)"
-    read -n 1 -p "Opción [l]: " mirror_choice; echo ""
-    case $mirror_choice in
-        t|T)
-            case "$OS" in
-                ubuntu) SELECTED_MIRROR="http://archive.ubuntu.com/ubuntu/" ;;
-                kali) SELECTED_MIRROR="http://http.kali.org/kali/" ;;
-                parrot) SELECTED_MIRROR="https://deb.parrot.sh/parrot/" ;;
-                mx) SELECTED_MIRROR="http://deb.debian.org/debian/" ;;
-                mint) SELECTED_MIRROR="http://archive.ubuntu.com/ubuntu/" ;;
-                lmde) SELECTED_MIRROR="http://deb.debian.org/debian/" ;;
-                *) SELECTED_MIRROR="http://deb.debian.org/debian/" ;;
-            esac
-            ;;
-        y|Y) read -p "URL del Mirror: " SELECTED_MIRROR ;;
-        b|B) SELECTED_MIRROR=$(find_fastest_mirror_parallel "$OS") ;;
-        *) SELECTED_MIRROR=$(find_mirror_by_country "$OS") ;;
-    esac
+    if [[ "$NON_INTERACTIVE" == "y" ]]; then
+        case "$OS" in
+            ubuntu|mint) SELECTED_MIRROR="http://archive.ubuntu.com/ubuntu/" ;;
+            kali) SELECTED_MIRROR="http://http.kali.org/kali/" ;;
+            parrot) SELECTED_MIRROR="https://deb.parrot.sh/parrot/" ;;
+            mx|lmde|debian) SELECTED_MIRROR="http://deb.debian.org/debian/" ;;
+            *) SELECTED_MIRROR="http://deb.debian.org/debian/" ;;
+        esac
+    else
+        echo "Mirrors: t) Default y) Manual l) busqueda del mirror mas rapido (por pais) b) busqueda de los mirrors mas rapidos (testeo de red)"
+        read -r -n 1 -p "Opción [l]: " mirror_choice; echo ""
+        case $mirror_choice in
+            t|T)
+                case "$OS" in
+                    ubuntu|mint) SELECTED_MIRROR="http://archive.ubuntu.com/ubuntu/" ;;
+                    kali) SELECTED_MIRROR="http://http.kali.org/kali/" ;;
+                    parrot) SELECTED_MIRROR="https://deb.parrot.sh/parrot/" ;;
+                    mx|lmde|debian) SELECTED_MIRROR="http://deb.debian.org/debian/" ;;
+                    *) SELECTED_MIRROR="http://deb.debian.org/debian/" ;;
+                esac
+                ;;
+            y|Y) read -r -p "URL del Mirror: " SELECTED_MIRROR ;;
+            b|B) SELECTED_MIRROR=$(find_fastest_mirror_parallel "$OS") ;;
+            *) SELECTED_MIRROR=$(find_mirror_by_country "$OS") ;;
+        esac
+    fi
 fi
 [[ "${SELECTED_MIRROR: -1}" != "/" ]] && SELECTED_MIRROR="${SELECTED_MIRROR}/"
 
-read -p "¿Repositorio extrepo? (ej: vscode,signal) [ninguno]: " EXTREPOS
+if [[ "$NON_INTERACTIVE" != "y" ]]; then read -r -p "¿Repositorio extrepo? (ej: vscode,signal) [ninguno]: " EXTREPOS; fi
 
 if [[ -z "$DESKTOP" ]]; then
+  if [[ "$NON_INTERACTIVE" == "y" ]]; then
+    case "$OS" in
+      kali) DESKTOP="kali-xfce" ;;
+      parrot) DESKTOP="parrot-kde" ;;
+      mx) DESKTOP="mx-xfce" ;;
+      mint) DESKTOP="mint-cinnamon" ;;
+      lmde) DESKTOP="lmde-cinnamon" ;;
+      *) DESKTOP="none" ;;
+    esac
+  else
     case "$OS" in
         ubuntu)
             while true; do
                 echo "Escritorio Ubuntu: 1) GNOME 2) KDE 3) XFCE 4) LXDE 5) LXQt 6) Budgie 7) Edubuntu 8) Cinnamon 9) Kylin 10) MATE [aviso] 11) Unity [aviso] 12) Ubuntu Studio 13) Ninguno"
-                read -p "Selecciona escritorio [13]: " desk_opt
+                read -r -p "Selecciona escritorio [13]: " desk_opt
                 case $desk_opt in
                     1) DESKTOP="gnome"; break ;;
                     2) DESKTOP="kde"; break ;;
@@ -591,7 +856,7 @@ if [[ -z "$DESKTOP" ]]; then
             ;;
         debian)
             echo "Escritorio Debian: 1) GNOME 2) KDE 3) XFCE 4) LXDE 5) LXQt 6) Budgie 7) Cinnamon 8) MATE 9) Debian Edu (Skolelinux) 10) Ninguno"
-            read -p "Selecciona escritorio [10]: " desk_opt
+            read -r -p "Selecciona escritorio [10]: " desk_opt
             case $desk_opt in
                 1) DESKTOP="gnome" ;;
                 2) DESKTOP="kde" ;;
@@ -607,7 +872,7 @@ if [[ -z "$DESKTOP" ]]; then
             ;;
         kali)
             echo "Escritorio Kali: 1) XFCE 2) GNOME 3) KDE 4) MATE 5) LXDE 6) i3 7) Enlightenment 8) Ninguno (headless)"
-            read -p "Selecciona escritorio [1]: " desk_opt
+            read -r -p "Selecciona escritorio [1]: " desk_opt
             case $desk_opt in
                 2) DESKTOP="kali-gnome" ;;
                 3) DESKTOP="kali-kde" ;;
@@ -621,7 +886,7 @@ if [[ -z "$DESKTOP" ]]; then
             ;;
         parrot)
             echo "Escritorio Parrot: 1) KDE 2) MATE 3) XFCE 4) GNOME 5) i3 6) Ninguno (headless)"
-            read -p "Selecciona escritorio [1]: " desk_opt
+            read -r -p "Selecciona escritorio [1]: " desk_opt
             case $desk_opt in
                 2) DESKTOP="parrot-mate" ;;
                 3) DESKTOP="parrot-xfce" ;;
@@ -633,7 +898,7 @@ if [[ -z "$DESKTOP" ]]; then
             ;;
         mx)
             echo "Escritorio MX Linux: 1) XFCE (predeterminado) 2) KDE 3) Fluxbox 4) MATE 5) GNOME 6) Cinnamon 7) LXQt 8) Ninguno (headless)"
-            read -p "Selecciona escritorio [1]: " desk_opt
+            read -r -p "Selecciona escritorio [1]: " desk_opt
             case $desk_opt in
                 2) DESKTOP="mx-kde" ;;
                 3) DESKTOP="mx-fluxbox" ;;
@@ -647,7 +912,7 @@ if [[ -z "$DESKTOP" ]]; then
             ;;
         mint)
             echo "Escritorio Linux Mint: 1) Cinnamon (predeterminado) 2) MATE 3) XFCE 4) Ninguno (headless)"
-            read -p "Selecciona escritorio [1]: " desk_opt
+            read -r -p "Selecciona escritorio [1]: " desk_opt
             case $desk_opt in
                 2) DESKTOP="mint-mate" ;;
                 3) DESKTOP="mint-xfce" ;;
@@ -657,7 +922,7 @@ if [[ -z "$DESKTOP" ]]; then
             ;;
         lmde)
             echo "Escritorio LMDE: 1) Cinnamon (predeterminado) 2) XFCE 3) MATE 4) Ninguno (headless)"
-            read -p "Selecciona escritorio [1]: " desk_opt
+            read -r -p "Selecciona escritorio [1]: " desk_opt
             case $desk_opt in
                 2) DESKTOP="lmde-xfce" ;;
                 3) DESKTOP="lmde-mate" ;;
@@ -666,6 +931,7 @@ if [[ -z "$DESKTOP" ]]; then
             esac
             ;;
     esac
+  fi
 fi
 
 # Normalizar nombres de escritorio para Kali/Parrot/MX/Mint/LMDE (permite --desktop kde ademas de kali-kde/parrot-kde/mx-kde/mint-kde/lmde-kde)
@@ -681,13 +947,29 @@ elif [[ "$OS" == "lmde" && "$DESKTOP" != "none" && "$DESKTOP" != lmde-* ]]; then
     DESKTOP="lmde-$DESKTOP"
 fi
 
-echo "Compresión: 1) zip 2) rar 3) 7z 4) Ninguna"
-read -p "Selecciona compresión [4]: " comp_opt
-case $comp_opt in 1) COMPRESS_FORMAT="zip" ;; 2) COMPRESS_FORMAT="rar" ;; 3) COMPRESS_FORMAT="7z" ;; *) COMPRESS_FORMAT="none" ;; esac
+if [[ -z "$COMPRESS_FORMAT" ]]; then
+  if [[ "$NON_INTERACTIVE" == "y" ]]; then
+    COMPRESS_FORMAT="none"
+  else
+    echo "Compresión: 1) zip 2) rar 3) 7z 4) Ninguna"
+    read -r -p "Selecciona compresión [4]: " comp_opt
+    case $comp_opt in 1) COMPRESS_FORMAT="zip" ;; 2) COMPRESS_FORMAT="rar" ;; 3) COMPRESS_FORMAT="7z" ;; *) COMPRESS_FORMAT="none" ;; esac
+  fi
+fi
 
-read -p "¿Fondos de Wallhaven? (ej: pokemon,digimon): " WALLHAVEN_QUERY
-read -p "¿Fondos locales? (Ruta): " LOCAL_WP_DIR
-read -p "¿Modo Verbose? (s/n) [n]: " VERBOSE_MODE
+if [[ "$NON_INTERACTIVE" != "y" ]]; then read -r -p "¿Fondos de Wallhaven? (ej: pokemon,digimon): " WALLHAVEN_QUERY; read -r -p "¿Fondos locales? (Ruta): " LOCAL_WP_DIR; read -r -p "¿Modo Verbose? (s/n) [n]: " VERBOSE_MODE; fi
+
+# Normalizar/validar parámetros finales
+[[ "${SELECTED_MIRROR: -1}" != "/" ]] && SELECTED_MIRROR="${SELECTED_MIRROR}/"
+if ! validate_uint "$VM_RAM"; then log "RAM inválida: '$VM_RAM'." "ERROR"; exit 1; fi
+if ! validate_uint "$VM_CPUS"; then log "CPU cores inválido: '$VM_CPUS'." "ERROR"; exit 1; fi
+VM_DISK_SIZE=${VM_DISK_SIZE// /}
+VM_DISK_SIZE=${VM_DISK_SIZE//,/.}
+if [[ "$VM_DISK_SIZE" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    log "No se detectó unidad en el tamaño del disco, asumiendo Gigabytes (G)." "WARNING"
+    VM_DISK_SIZE="${VM_DISK_SIZE}G"
+fi
+if ! validate_disk "$VM_DISK_SIZE"; then log "Tamaño de disco inválido: '$VM_DISK_SIZE'." "ERROR"; exit 1; fi
 
 log "Configuración finalizada. Iniciando construcción..."
 [[ "$VERBOSE_MODE" == "s" ]] && set -x
@@ -696,6 +978,51 @@ log "Configuración finalizada. Iniciando construcción..."
 mkdir -p "$VM_DIR" "$CONFIG_DIR/$NAME"
 fetch_latest_versions
 analyze_snaps "$OPT_SNAP"
+
+# Resumen / dry-run
+log "Resumen de configuración:" "INFO"
+cat >&2 <<SUMMARY
+  nombre:      $NAME
+  os:          $OS
+  codename:    ${OS_CODENAME:-auto}
+  soporte:     ${OS_SUPPORT_STATUS:-desconocido}
+  edición:     ${DISTRO_EDITION:-n/a}
+  hypervisor:  $HYPERVISOR
+  ram:         ${VM_RAM} MB
+  cpu:         ${VM_CPUS}
+  disco:       $VM_DISK_SIZE
+  escritorio:  ${DESKTOP:-none}
+  usuario:     $VM_USER
+  mirror:      ${SELECTED_MIRROR:-auto}
+  locale:      $LOCALE
+  keymap:      $KEYMAP
+  timezone:    $TIMEZONE
+  apt extra:   ${OPT_APT:-ninguno}
+  flatpak:     ${OPT_FLATPAK:-ninguno}
+  snap:        ${OPT_SNAP:-ninguno}
+  compresión:  ${COMPRESS_FORMAT:-none}
+  dry-run:     $DRY_RUN
+SUMMARY
+
+if [[ "$DRY_RUN" == "y" ]]; then
+    log "Dry-run solicitado: no se crearán discos ni se ejecutará debootstrap." "INFO"
+    exit 0
+fi
+
+# Comprobaciones de seguridad antes de operar
+VM_PATH="$VM_DIR/$NAME"
+RAW_DISK="$VM_PATH/${NAME}.raw"
+if [[ -e "$VM_PATH" || -e "$CONFIG_DIR/$NAME/setup.sh" ]]; then
+    if [[ "$FORCE_OVERWRITE" == "y" ]]; then
+        log "Se detectaron artefactos previos de '$NAME'; --force activo, se eliminarán de forma segura." "WARNING"
+        [[ -d "$VM_PATH" && "$VM_PATH" == "$VM_DIR/"* ]] && rm -rf -- "$VM_PATH"
+        [[ -d "$CONFIG_DIR/$NAME" && "$CONFIG_DIR/$NAME" == "$CONFIG_DIR/"* ]] && rm -rf -- "$CONFIG_DIR/$NAME"
+        mkdir -p "$VM_DIR" "$CONFIG_DIR/$NAME"
+    else
+        log "Ya existen artefactos para '$NAME' en $VM_PATH o $CONFIG_DIR/$NAME. Usa --force para sobrescribir." "ERROR"
+        exit 1
+    fi
+fi
 
 if [[ -n "$WALLHAVEN_QUERY" ]]; then
     log "Descargando fondos de Wallhaven para las búsquedas: $WALLHAVEN_QUERY"
@@ -721,8 +1048,7 @@ if [[ -n "$LOCAL_WP_DIR" && -d "$LOCAL_WP_DIR" ]]; then
     cp "$LOCAL_WP_DIR"/*.{jpg,png,jpeg} "$CONFIG_DIR/$NAME/wallpapers/" 2>/dev/null || true
 fi
 
-VM_PATH="$VM_DIR/$NAME"; mkdir -p "$VM_PATH"
-RAW_DISK="$VM_PATH/${NAME}.raw"
+mkdir -p "$VM_PATH"
 log "Iniciando creación de disco de tamaño $VM_DISK_SIZE..." "INFO"
 qemu-img create -f raw "$RAW_DISK" "$VM_DISK_SIZE"
 
@@ -730,9 +1056,13 @@ log "Particionando disco con tabla msdos..." "INFO"
 sudo parted -s "$RAW_DISK" mklabel msdos mkpart primary ext4 1M 100% set 1 boot on
 LOOP_DEV=$(sudo losetup -Pf --show "$RAW_DISK")
 log "Disco asociado a $LOOP_DEV" "DEBUG"
+sudo partprobe "$LOOP_DEV" 2>/dev/null || true
 PART_DEV="${LOOP_DEV}p1"
+# esperar a que aparezca la partición
+for _i in 1 2 3 4 5; do [[ -b "$PART_DEV" ]] && break; sleep 1; sudo partprobe "$LOOP_DEV" 2>/dev/null || true; done
+if [[ ! -b "$PART_DEV" ]]; then log "No se encontró la partición $PART_DEV" "ERROR"; exit 1; fi
 log "Formateando partición $PART_DEV en EXT4..." "INFO"
-sudo mkfs.ext4 "$PART_DEV"
+sudo mkfs.ext4 -F "$PART_DEV"
 
 MOUNT_DIR=$(mktemp -d /tmp/vm_mount.XXXXXX)
 log "Montando sistema de archivos en $MOUNT_DIR..." "DEBUG"
@@ -836,7 +1166,10 @@ esac
 
 log "Ejecutando debootstrap (esto puede tardar varios minutos)..." "INFO"
 log "Mirror: $SELECTED_MIRROR | Codename: $OS_CODENAME" "DEBUG"
-sudo debootstrap "${DEBOOTSTRAP_ARGS[@]}" "$OS_CODENAME" "$MOUNT_DIR" "$SELECTED_MIRROR"
+if ! sudo debootstrap "${DEBOOTSTRAP_ARGS[@]}" "$OS_CODENAME" "$MOUNT_DIR" "$SELECTED_MIRROR"; then
+    log "debootstrap falló. Comprueba el mirror/codename y la conectividad. Para releases antiguas se usan old-releases/archive automáticamente." "ERROR"
+    exit 1
+fi
 
 # Copiar el keyring al interior de la VM para que APT confíe en los repositorios del derivado
 if [[ -n "$BOOTSTRAP_KEYRING" && -n "$GUEST_KEYRING_NAME" ]]; then
@@ -1397,7 +1730,10 @@ for d in dev dev/pts proc sys run; do
     log "Montando $d..." "DEBUG"
     sudo mount --bind /$d "$MOUNT_DIR/$d"
 done
-sudo chroot "$MOUNT_DIR" /bin/bash /setup.sh "$LOOP_DEV"
+if ! sudo chroot "$MOUNT_DIR" /bin/bash /setup.sh "$LOOP_DEV"; then
+    log "La configuración dentro del chroot falló." "ERROR"
+    exit 1
+fi
 
 if [[ "$HYPERVISOR" == "rootfs" ]]; then
     log "Creando tarball del rootfs..." "INFO"
@@ -1493,7 +1829,8 @@ if [[ "$COMPRESS_FORMAT" != "none" ]]; then
         esac
     fi
     log "Limpiando archivos temporales de construcción..." "DEBUG"
-    rm -rf "$VM_PATH" "$CONFIG_DIR/$NAME"
+    [[ -n "$VM_PATH" && -d "$VM_PATH" && "$VM_PATH" == "$VM_DIR/"* ]] && rm -rf -- "$VM_PATH"
+    [[ -n "$CONFIG_DIR" && -n "${NAME:?}" && -d "$CONFIG_DIR/$NAME" && "$CONFIG_DIR/$NAME" == "$CONFIG_DIR/"* ]] && rm -rf -- "$CONFIG_DIR/$NAME"
 fi
 
 log "¡Proceso finalizado correctamente!" "INFO"

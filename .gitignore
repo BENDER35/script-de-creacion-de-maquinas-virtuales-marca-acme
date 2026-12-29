@@ -1,0 +1,17 @@
+# Build artifacts
+build/
+dist/
+*.log
+informe_imp_maqvirt*.log
+*.raw
+*.qcow2
+*.vdi
+*.vmdk
+*.vhdx
+*.box
+*_rootfs.tar.gz
+vms/
+configs/
+/tmp/
+dotnet/MirrorNet/bin/
+dotnet/MirrorNet/obj/

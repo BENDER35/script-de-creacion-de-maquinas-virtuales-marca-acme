@@ -1,6 +1,6 @@
 # VM-Acme: Virtual Machine Generator for Vocational Training and University
 
-![Version](https://img.shields.io/badge/version-1.9.0-blue.svg)
+![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)
 ![Field](https://img.shields.io/badge/purpose-Educational/Systems/Creative-green.svg)
 
 This tool allows creating customized (Debian/Ubuntu/Kali/Parrot/MX Linux/Linux Mint/LMDE) virtual machine images fully automated. It is a pedagogical and professional resource designed to democratize access to technology, ideal for those seeking a powerful and free alternative to proprietary systems.
@@ -19,7 +19,7 @@ This tool allows creating customized (Debian/Ubuntu/Kali/Parrot/MX Linux/Linux M
     *   **Old Hardware:** Give a second life to that equipment Windows considers "obsolete". Linux flies where other systems crawl.
     *   **Professional Software:** Use **Krita** for illustration, **Blender** for 3D, **Kdenlive** for video editing and **OBS Studio** for your broadcasts.
 
-## 🚀 Key Features (v1.9.0)
+## 🚀 Key Features (v2.0.0)
 
 *   **Anti-Blocking `policy-rc.d` System:** Guarantees that installation never stops because of rebel services (like `ModemManager`). **Absolute stability in Hyper-V and virtualized environments**. Features **color-coded logging** for better visual feedback during execution (Red for errors, Yellow for warnings, Green for info, Cyan for debug).
 *   **Smart Dependency Management:** Detection of virtual packages and fallback providers (e.g.: `qemu-user-binfmt`). Host dependency failures are non-fatal.

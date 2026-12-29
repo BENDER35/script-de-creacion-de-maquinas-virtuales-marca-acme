@@ -5,7 +5,7 @@
 This project is mirrored between GitHub and GitLab for backup and accessibility.
 
 
-![Version](https://img.shields.io/badge/version-1.9.0-blue.svg)
+![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)
 ![Field](https://img.shields.io/badge/fines-Educativos/Sistemas/Creativos-green.svg)
 
 Esta herramienta permite crear imágenes de máquinas virtuales (Debian/Ubuntu/Kali/Parrot/MX Linux/Linux Mint/LMDE) personalizadas de forma totalmente automatizada. Es un recurso pedagógico y profesional diseñado para democratizar el acceso a la tecnología, ideal para quienes buscan una alternativa potente y gratuita a los sistemas propietarios.
@@ -24,7 +24,13 @@ Esta herramienta permite crear imágenes de máquinas virtuales (Debian/Ubuntu/K
     *   **Hardware Antiguo:** Dale una segunda vida a ese equipo que Windows considera "obsoleto". Linux vuela donde otros sistemas se arrastran.
     *   **Software Profesional:** Usa **Krita** para ilustración, **Blender** para 3D, **Kdenlive** para edición de vídeo y **OBS Studio** para tus directos.
 
-## 🚀 Características Principales (v1.9.0)
+## 🚀 Características Principales (v2.0.0)
+
+*   **Modo no interactivo y dry-run:** Nuevas opciones `--non-interactive`, `--dry-run`, `--yes`, `--force`, `--codename`, `--pass-file`, `--no-sudo-nopasswd`, `--locale/--keymap/--timezone` y `--apt/--snap`. Permite automatizar en CI y validar la configuración sin tocar el disco.
+*   **Validación fuerte de entradas:** Nombre de VM, RAM/CPU/disco, usuario, OS e hypervisor se validan antes de operar. Rutas de limpieza protegidas para evitar borrados peligrosos.
+*   **Catálogo ampliado de Ubuntu/Debian (incluye EOL):** Selección de releases Ubuntu/Debian soportadas y antiguas (marcadas **[SIN SOPORTE]**). Para releases antiguas se usan automáticamente `old-releases.ubuntu.com` / `archive.debian.org` cuando aplica, permitiendo intentar la creación bajo demanda.
+*   **Seguridad operativa mejorada:** Contraseña por prompt con confirmación o `--pass-file`; advertencia al usar `--pass`; permisos restringidos recomendados; opción para no conceder `NOPASSWD:ALL`.
+*   **Resumen previo y comprobaciones:** Resumen de configuración, detección de colisiones de artefactos, y errores fatales claros en fases críticas (debootstrap/chroot/particionado).
 
 *   **Sistema Anti-Bloqueo `policy-rc.d`:** Garantiza que la instalación nunca se detenga por servicios rebeldes (como `ModemManager`). **Estabilidad absoluta en Hyper-V y entornos virtualizados**. Incorpora **registro con colores** para una mejor retroalimentación visual durante la ejecución (Rojo para errores, Amarillo para advertencias, Verde para info, Cyan para modo debug).
 *   **Gestión Inteligente de Dependencias:** Detección de paquetes virtuales y proveedores de fallback (ej: `qemu-user-binfmt`).
